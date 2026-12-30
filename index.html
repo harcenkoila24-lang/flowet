@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Для тебя</title>
+  <script src="https://telegram.org"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background-color: #050507;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      font-family: 'Courier New', Courier, monospace;
+      touch-action: none;
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<script>
+  // Инициализация Telegram Mini App
+  if (window.Telegram && window.Telegram.WebApp) {
+    const tg = window.Telegram.WebApp;
+    tg.ready();
+    tg.expand();
+    tg.setHeaderColor('#050507');
+    tg.setBackgroundColor('#050507');
+  }
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+
+  let W, H, cols, rows;
+  const cellW = 7;  // Ширина ячейки символа
+  const cellH = 11; // Высота ячейки символа
+  const TEXT = "для•тебя•";
+
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    cols = Math.floor(W / cellW);
+    rows = Math.floor(H / cellH);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Слои лепестков (количество лепестков, длина)
+  const LAYERS = [,
+ ,
+ ,
+    [8, 120]
+  ];
+
+  function mix(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function ease(t) {
+    return t * t * (3 - 2 * t);
+  }
+
+  let time = 0;
+  let rotY = 0;
+
+  function render() {
+    ctx.fillStyle = '#050507';
+    ctx.fillRect(0, 0, W, H);
+
+    // Буфер глубины для сетки символов
+    const zBuffer = new Map();
+
+    // Плавное раскрытие и закрытие бутона
+    const bloom = (Math.sin(time * 0.8) + 1) * 0.5;
+    const scaleFactor = Math.min(W, H) / 360;
+
+    for (let layer = 0; layer < LAYERS.length; layer++) {
+      const [k, length] = LAYERS[layer];
+      
+      for (let i = 0; i < k; i++) {
+        // Формулы со скриншота
+        const phi = 2 * Math.PI * i / k + layer * 0.25;
+        const tilt = mix(0.08, 0.35 + layer * 0.21, ease(bloom));
+
+        // Заполнение лепестка точками
+        for (let r = 8; r < length; r += 3.5) {
+          const normR = r / length;
+          // Форма лепестка (заужена у основания и кончика)
+          const petalWidth = Math.sin(Math.pow(normR, 0.85) * Math.PI) * (length * 0.42);
+          
+          for (let w = -petalWidth; w <= petalWidth; w += 3.5) {
+            // Небольшой изгиб лепестка
+            const curve = (w * w) * 0.0025 - Math.pow(normR, 2) * 8;
+            
+            const lx = r * Math.sin(tilt);
+            const ly = -r * Math.cos(tilt) + curve;
+            const lz = w;
+
+            // Поворот лепестка вокруг оси цветка
+            const x = lx * Math.cos(phi) - lz * Math.sin(phi);
+            const z = lx * Math.sin(phi) + lz * Math.cos(phi);
+            const y = ly;
+
+            // Вращение всего цветка и легкий наклон к камере
+            const rx = x * Math.cos(rotY) - z * Math.sin(rotY);
+            let rz = x * Math.sin(rotY) + z * Math.cos(rotY);
+            
+            const tiltCam = 0.45; // Наклон цветка к зрителю
+            const ry = y * Math.cos(tiltCam) - rz * Math.sin(tiltCam);
+            rz = y * Math.sin(tiltCam) + rz * Math.cos(tiltCam);
+
+            // 3D -> 2D проекция
+            const fov = 320;
+            const proj = fov / (fov + rz);
+            const sx = W / 2 + rx * proj * scaleFactor;
+            const sy = H / 2 + (ry + 35) * proj * scaleFactor;
+
+            const gx = Math.floor(sx / cellW);
+            const gy = Math.floor(sy / cellH);
+
+            if (gx >= 0 && gx < cols && gy >= 0 && gy < rows) {
+              const key = gy * cols + gx;
+              if (!zBuffer.has(key) || rz < zBuffer.get(key).z) {
+                zBuffer.set(key, { z: rz, r: normR, layer: layer });
+              }
+            }
+          }
+        }
+      }
+    }
+
+    ctx.font = 'bold 10px "Courier New", monospace';
+    ctx.textBaseline = 'top';
+
+    // Отрисовка текста по сетке
+    zBuffer.forEach((val, key) => {
+      const gx = key % cols;
+      const gy = Math.floor(key / cols);
+      
+      // Выбор буквы из фразы "для•тебя•"
+      const charIndex = (gx + gy * 3) % TEXT.length;
+      const char = TEXT[charIndex];
+
+      // Расчет цвета: темный бордовый в глубине, ярко-розовый/белый на краях
+      const depthShade = Math.max(0.18, Math.min(1.0, (130 - val.z) / 220));
+      const edgeGlow = Math.pow(val.r, 1.8);
+
+      const r = Math.min(255, Math.floor((180 + 75 * edgeGlow) * depthShade));
+      const g = Math.min(255, Math.floor((15 + 145 * edgeGlow) * depthShade));
+      const b = Math.min(255, Math.floor((55 + 155 * edgeGlow) * depthShade));
+
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillText(char, gx * cellW, gy * cellH);
+    });
+
+    time += 0.025;
+    rotY += 0.015;
+    requestAnimationFrame(render);
+  }
+
+  render();
+</script>
+</body>
+</html>
